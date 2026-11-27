@@ -48,6 +48,10 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="SharpHook" Version="8.0.1" />
+    <!-- 语音：NVorbis 纯托管解 Ogg Vorbis，NAudio 负责输出到声卡。
+         不用 NAudio.Vorbis —— 它依赖 NAudio.Core 1.x，和 NAudio 2.x 会打架。 -->
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 
   <!-- 桌宠模型资源 + 图标：随程序集输出到子目录，便于运行时按文件名定位 -->

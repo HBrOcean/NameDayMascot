@@ -55,7 +55,7 @@ public class App : Application
 
             if (_model != null)
             {
-                _pet = new PetWindow(_config, _model);
+                _pet = new PetWindow(_config, _model, _config.Skin);
                 // 桌宠右键菜单里的「设置…」走这个事件
                 _pet.SettingsRequested += ShowSettings;
                 desktop.MainWindow = _pet;
@@ -127,7 +127,13 @@ public class App : Application
             {
                 string picked = kb.Actions[_rng.Next(kb.Actions.Count)];
                 Logger.Log($"[Key] 匹配 {kb.Key} → {picked}");
-                _pet.PlayAction(picked);
+
+                // 伪动作前缀 @voice: → 说一句话（random / daily / battle）
+                const string voicePrefix = "@voice:";
+                if (picked.StartsWith(voicePrefix, StringComparison.Ordinal))
+                    _pet?.SpeakByKey(picked[voicePrefix.Length..]);
+                else
+                    _pet.PlayAction(picked);
             }
             break;
         }
@@ -180,7 +186,7 @@ public class App : Application
             _config.ClickAnimation = "";
 
         _model = newModel;
-        _pet?.SetModel(newModel);
+        _pet?.SetModel(newModel, id);
         // 设置面板若开着，动画下拉必须跟着换（旧角色的动画名在新角色里不存在）
         _settings?.RefreshAnimations();
         oldModel?.Dispose();

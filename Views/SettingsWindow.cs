@@ -529,6 +529,124 @@ public class SettingsWindow : Window
         autoPanel.Children.Add(Row("间隔", autoGrid));
         panel.Children.Add(Group("定时动作", autoPanel));
 
+        // —— 语音 ——
+        var voicePanel = new StackPanel { Spacing = 8 };
+
+        var voiceHint = new TextBlock { Text = "", FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
+
+        void RefreshVoiceHint()
+        {
+            int n = _pet.VoiceAvailableCount;
+            voiceHint.Text = n > 0
+                ? $"当前皮肤在这个语言下有 {n} 条语音"
+                : "当前皮肤这个语言下没有语音 —— 用 tools/fetch_voice.py 下载后会出现在这里";
+        }
+
+        voicePanel.Children.Add(MakeCheck("启用语音", _config.VoiceEnabled, v =>
+        {
+            _pet.SetVoiceEnabled(v);
+            RefreshVoiceHint();
+        }, "桌宠会说话。素材放在 Assets/characters/{角色ID}/voice/{语言}/ 下，"
+           + "用 tools/fetch_voice.py 从 UTTU 下载（保留源站原文件，不做转码）。"));
+
+        // 语言下拉：显示名给人看，索引映射回 en/zh/jp/kr
+        var voiceLangLabels = VoiceCatalog.Languages.Select(VoiceCatalog.DisplayName).ToList();
+        var voiceLangBox = new ComboBox
+        {
+            ItemsSource = voiceLangLabels,
+            MinWidth = 150,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        int curLangIdx = Array.IndexOf(VoiceCatalog.Languages,
+            string.IsNullOrWhiteSpace(_config.VoiceLanguage) ? "en" : _config.VoiceLanguage);
+        voiceLangBox.SelectedIndex = curLangIdx < 0 ? 0 : curLangIdx;
+
+        voiceLangBox.SelectionChanged += (_, __) =>
+        {
+            int i = voiceLangBox.SelectedIndex;
+            if (i < 0 || i >= VoiceCatalog.Languages.Length) return;
+            _pet.SetVoiceLanguage(VoiceCatalog.Languages[i]);
+            RefreshVoiceHint();
+        };
+
+        voicePanel.Children.Add(Row("语言", voiceLangBox));
+        voicePanel.Children.Add(voiceHint);
+        RefreshVoiceHint();
+
+        // 音量
+        var voiceVolText = new TextBlock
+        {
+            Text = $"{(int)(_config.VoiceVolume * 100)}%",
+            FontSize = 12,
+            Opacity = 0.7,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var voiceVolGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,52") };
+        var voiceVolSlider = MakeSlider(_config.VoiceVolume, 0, 1, v =>
+        {
+            _pet.SetVoiceVolume(v);
+            voiceVolText.Text = $"{(int)(v * 100)}%";
+        }, 0.05);
+        voiceVolGrid.Children.Add(voiceVolSlider);
+        Grid.SetColumn(voiceVolText, 1);
+        voiceVolGrid.Children.Add(voiceVolText);
+        voicePanel.Children.Add(Row("音量", voiceVolGrid));
+
+        // 试听 + 重新扫描（横向排两个按钮）
+        var voiceBtnPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var voiceTryBtn = new Button { Content = "试听一句" };
+        voiceTryBtn.Click += (_, __) =>
+        {
+            if (!_config.VoiceEnabled) _pet.SetVoiceEnabled(true);   // 试听就别跟开关较劲
+            _pet.SpeakNow();
+        };
+        voiceBtnPanel.Children.Add(voiceTryBtn);
+
+        var voiceRescanBtn = new Button { Content = "重新扫描素材" };
+        voiceRescanBtn.Click += (_, __) =>
+        {
+            _pet.RescanVoice();
+            RefreshVoiceHint();
+        };
+        voiceBtnPanel.Children.Add(voiceRescanBtn);
+        voicePanel.Children.Add(Row("操作", voiceBtnPanel));
+
+        voicePanel.Children.Add(MakeCheck("点击时说一句", _config.VoiceOnClick,
+            v => _pet.SetVoiceOnClick(v), "单击角色时随机说一句话。"));
+
+        voicePanel.Children.Add(MakeCheck("播动作时说一句", _config.VoiceOnAction,
+            v => _pet.SetVoiceOnAction(v),
+            "播放技能/特殊动作时顺带说一句（待机、睡觉、躺下这类状态动作不播）。"));
+
+        voicePanel.Children.Add(MakeCheck("显示台词气泡", _config.VoiceShowLine,
+            v => _pet.SetVoiceShowLine(v),
+            "说话时在角色头顶显示台词（需要语音目录里有同名 .txt 台词文件）。"));
+
+        voicePanel.Children.Add(MakeCheck("定时语音", _config.VoiceAutoPlay,
+            v => _pet.SetVoiceAutoPlay(v), "每隔一段时间自动随机说一句，像在自言自语。"));
+
+        var voiceSecText = new TextBlock
+        {
+            Text = FormatSeconds(_config.VoiceIntervalSeconds),
+            FontSize = 12,
+            Opacity = 0.7,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var voiceGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,52") };
+        var voiceSlider = MakeSlider(_config.VoiceIntervalSeconds, 10, 600, v =>
+        {
+            _pet.SetVoiceInterval(v);
+            voiceSecText.Text = FormatSeconds(v);
+        }, 5);
+        voiceGrid.Children.Add(voiceSlider);
+        Grid.SetColumn(voiceSecText, 1);
+        voiceGrid.Children.Add(voiceSecText);
+        voicePanel.Children.Add(Row("间隔", voiceGrid));
+
+        panel.Children.Add(Group("语音", voicePanel));
+
         // 外观：玻璃模式（影响本设置面板的透明度）
         var appearance = new StackPanel { Spacing = 8 };
         appearance.Children.Add(MakeCheck("玻璃模式（半透明面板）", _config.GlassMode, v =>
@@ -1084,32 +1202,42 @@ public class SettingsWindow : Window
     {
         var items = new List<string>();
         if (allowRandom) items.Add(RandomOption);
+        items.Add(VoiceOption);
         items.AddRange(anims);
 
         box.ItemsSource = items;
-        int idx = (allowRandom && string.IsNullOrEmpty(current))
-            ? 0
+        int currentIdx = current.StartsWith(VoicePrefix, StringComparison.Ordinal)
+            ? items.IndexOf(VoiceOption)
             : items.IndexOf(current);
+        int idx = (allowRandom && string.IsNullOrEmpty(current)) ? 0 : currentIdx;
         box.SelectedIndex = idx >= 0 ? idx : (items.Count > 0 ? 0 : -1);
     }
 
     /// <summary>动画下拉里代表「不指定，交给程序随机挑」的伪选项。</summary>
     private const string RandomOption = "(随机)";
 
+    /// <summary>动画下拉里的伪选项：选它就让按键说一句台词（写入 @voice:random）。</summary>
+    private const string VoiceOption = "(说句话)";
+    private const string VoicePrefix = "@voice:";
+
     private Control MakeAnimBox(ComboBox box, List<string> anims, string current, Action<string> onChanged,
                                 bool allowRandom = false)
     {
         var items = new List<string>();
         if (allowRandom) items.Add(RandomOption);
+        items.Add(VoiceOption);                 // 按键也能绑「说句话」
         items.AddRange(anims);
+
+        // 当前值若是语音前缀，回选到语音伪选项
+        int currentIdx = current.StartsWith(VoicePrefix, StringComparison.Ordinal)
+            ? items.IndexOf(VoiceOption)
+            : items.IndexOf(current);
 
         _suppressAnimChange = true;
         try
         {
             box.ItemsSource = items;
-            int idx = (allowRandom && string.IsNullOrEmpty(current))
-                ? 0
-                : items.IndexOf(current);
+            int idx = (allowRandom && string.IsNullOrEmpty(current)) ? 0 : currentIdx;
             box.SelectedIndex = idx >= 0 ? idx : (items.Count > 0 ? 0 : -1);
         }
         finally { _suppressAnimChange = false; }
@@ -1121,7 +1249,11 @@ public class SettingsWindow : Window
             // 选「(随机)」= 把配置写回空字符串
             if (allowRandom && box.SelectedIndex == 0) { onChanged(""); return; }
 
-            if (box.SelectedItem is string s && s != RandomOption) onChanged(s);
+            if (box.SelectedItem is string s)
+            {
+                if (s == VoiceOption) { onChanged(VoicePrefix + "random"); return; }
+                if (s != RandomOption) onChanged(s);
+            }
         };
         return box;
     }

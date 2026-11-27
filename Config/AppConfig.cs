@@ -54,6 +54,34 @@ public sealed class AppConfig
     public string IdleAnimation { get; set; } = "idle";   // 待机（默认 idle，不存在时回退第一个）
     public string ClickAnimation { get; set; } = "";  // 点击动作（空=自动挑一个）
 
+    // —— 语音 ——
+    /// <summary>语音总开关。关掉之后所有语音（点击、动作、定时）都不播。</summary>
+    public bool VoiceEnabled { get; set; } = true;
+
+    /// <summary>
+    /// 语音语言：en / zh / jp / kr。
+    /// 默认英语 —— 游戏原声以英语为先，且 UTTU 上英文语音条数最全。
+    /// </summary>
+    public string VoiceLanguage { get; set; } = "en";
+
+    /// <summary>语音音量 0~1。</summary>
+    public double VoiceVolume { get; set; } = 0.8;
+
+    /// <summary>定时说一句话：到点随机播一条，让桌宠像在自言自语。</summary>
+    public bool VoiceAutoPlay { get; set; } = false;
+
+    /// <summary>定时语音的间隔（秒）。</summary>
+    public double VoiceIntervalSeconds { get; set; } = 60;
+
+    /// <summary>点击角色时随机说一句。</summary>
+    public bool VoiceOnClick { get; set; } = false;
+
+    /// <summary>播放动作时顺带说一句（只对技能/特殊动作用，待机类不播）。</summary>
+    public bool VoiceOnAction { get; set; } = false;
+
+    /// <summary>说话时是否弹出台词气泡（需要下载台词 .txt，没有则不显示）。</summary>
+    public bool VoiceShowLine { get; set; } = true;
+
     // —— 行为 ——
     public bool SnapToEdge { get; set; } = false; // 屏幕边缘吸附（默认关闭，允许自由摆放／拖到屏幕外）
     public bool AutoStart { get; set; } = false;  // 开机自启

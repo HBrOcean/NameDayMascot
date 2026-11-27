@@ -48,12 +48,26 @@ public class PetWindow : Window
     /// <summary>窗口尺寸跟随动作幅度的轮询计时器（50ms，比渲染帧率低，减少 layout 次数）。</summary>
     private readonly DispatcherTimer _sizeTimer = new();
 
+    /// <summary>语音播放器（Ogg Vorbis → PCM → 声卡，全程不重编码）。</summary>
+    private readonly VoiceService _voice = new();
+
+    /// <summary>定时语音：到点随机说一句。</summary>
+    private readonly DispatcherTimer _voiceTimer = new();
+
+    /// <summary>当前皮肤的角色 ID，语音目录按它定位。</summary>
+    private string _characterId;
+
+    /// <summary>角色 + 台词气泡的容器（气泡浮在角色上方）。</summary>
+    private readonly Grid _stage = new();
+    private readonly SpeechBubble _bubble = new();
+
     public event Action? SettingsRequested;
 
-    public PetWindow(AppConfig config, SkeletonModel model)
+    public PetWindow(AppConfig config, SkeletonModel model, string characterId = "")
     {
         _config = config;
         _model = model;
+        _characterId = characterId ?? "";
         _pet = new PetRenderControl(model)
         {
             Scale = config.Scale,
@@ -73,13 +87,19 @@ public class PetWindow : Window
         ShowInTaskbar = config.ShowInTaskbar;
         CanResize = false;
 
-        Content = _pet;
+        _stage.Children.Add(_pet);
+        _stage.Children.Add(_bubble);
+        Content = _stage;
         _pet.ContextMenu = BuildContextMenu();
+
+        _voice.Speaking += OnVoiceSpeaking;   // 说话时弹台词气泡
 
         ApplySize();
         LogSize("启动");
         ApplyAutoPlay();
         ApplyDynamicSize();
+        ApplyVoice();
+        _bubble.Enabled = config.VoiceShowLine;
 
         if (config.HasSavedPosition)
         {
@@ -116,6 +136,7 @@ public class PetWindow : Window
         _pet.Height = s.Height;
         Width = s.Width;
         Height = s.Height;
+        _bubble.SetAvailableWidth(s.Width);   // 气泡跟着窗口宽走，缩放变小也不会被裁
     }
 
     /// <summary>
@@ -213,6 +234,155 @@ public class PetWindow : Window
         ApplyAutoPlay();
     }
 
+    // ==================== 语音 ====================
+
+    /// <summary>
+    /// 把配置里的语音参数应用到播放器和定时器上。
+    /// 换皮肤、改语言、改开关、改间隔都走这里，保证只有一份真相。
+    /// </summary>
+    private void ApplyVoice()
+    {
+        _voice.Enabled = _config.VoiceEnabled;
+        _voice.Language = string.IsNullOrWhiteSpace(_config.VoiceLanguage) ? "en" : _config.VoiceLanguage;
+        _voice.Volume = (float)Math.Clamp(_config.VoiceVolume, 0.0, 1.0);
+        _voice.CharacterId = _characterId;
+
+        _voiceTimer.Tick -= OnVoiceTick;
+
+        double sec = Math.Clamp(_config.VoiceIntervalSeconds, 10, 3600);
+        _voiceTimer.Interval = TimeSpan.FromSeconds(sec);
+
+        if (_config.VoiceEnabled && _config.VoiceAutoPlay)
+        {
+            _voiceTimer.Tick += OnVoiceTick;
+            _voiceTimer.Stop();
+            _voiceTimer.Start();
+            Logger.Log($"[Voice] 定时语音开启：间隔 {sec:0} 秒，语言 {_voice.Language}，"
+                      + $"本皮肤可用 {_voice.AvailableCount} 条");
+        }
+        else
+        {
+            _voiceTimer.Stop();
+        }
+    }
+
+    private void OnVoiceTick(object? sender, EventArgs e)
+    {
+        // 窗口隐藏时、或用户正在拖动时都不说话 —— 免得手上忙着还被 narrator 打扰
+        if (!IsVisible || _pressed) return;
+
+        // 正在说就跳过这一轮：自言自语没必要硬打断自己
+        if (_voice.IsPlaying) return;
+
+        // 定时语音走日常池：战斗台词留给动作触发，不然自言自语全是技能喊话
+        _voice.PlayRandom(VoiceKind.Daily);
+    }
+
+    /// <summary>
+    /// 重新开始语音计时。任何一次手动说话都调用它，
+    /// 避免"刚点完角色说了一句，两秒后定时器又催一句"。
+    /// </summary>
+    private void ResetVoiceClock()
+    {
+        if (!_config.VoiceEnabled || !_config.VoiceAutoPlay) return;
+        _voiceTimer.Stop();
+        _voiceTimer.Start();
+    }
+
+    /// <summary>语音播放时收到台词文本，交给气泡显示。</summary>
+    private void OnVoiceSpeaking(string line)
+    {
+        if (!_config.VoiceShowLine) return;
+        _bubble.Show(line);
+    }
+
+    /// <summary>开/关台词气泡。</summary>
+    public void SetVoiceShowLine(bool on)
+    {
+        _config.VoiceShowLine = on;
+        _bubble.Enabled = on;
+        if (!on) _bubble.HideNow();
+    }
+
+    /// <summary>设置面板：重新扫描语音素材（下载新语音后不必重启）。</summary>
+    public void RescanVoice()
+    {
+        VoiceCatalog.Invalidate();
+        ApplyVoice();
+        Logger.Log($"[Voice] 重新扫描完成，本皮肤 {_voice.Language} 可用 {_voice.AvailableCount} 条");
+    }
+
+    /// <summary>设置面板：语音总开关。</summary>
+    public void SetVoiceEnabled(bool on)
+    {
+        _config.VoiceEnabled = on;
+        if (!on) _voice.Stop();
+        ApplyVoice();
+        Logger.Log($"[Voice] 语音总开关 {(on ? "开启" : "关闭")}");
+    }
+
+    /// <summary>设置面板：语言（en/zh/jp/kr）。</summary>
+    public void SetVoiceLanguage(string lang)
+    {
+        if (string.IsNullOrWhiteSpace(lang)) return;
+        _config.VoiceLanguage = lang;
+        _voice.Stop();              // 换语言立刻掐掉正在说的那句，避免串味
+        ApplyVoice();
+    }
+
+    /// <summary>设置面板：音量 0~1（实时生效，不重启播放器）。</summary>
+    public void SetVoiceVolume(double volume)
+    {
+        _config.VoiceVolume = Math.Clamp(volume, 0.0, 1.0);
+        _voice.Volume = (float)_config.VoiceVolume;
+    }
+
+    /// <summary>设置面板：定时语音开关。</summary>
+    public void SetVoiceAutoPlay(bool on)
+    {
+        _config.VoiceAutoPlay = on;
+        ApplyVoice();
+        Logger.Log($"[Voice] 定时语音 {(on ? "开启" : "关闭")}");
+    }
+
+    /// <summary>设置面板：定时语音间隔（秒）。</summary>
+    public void SetVoiceInterval(double seconds)
+    {
+        _config.VoiceIntervalSeconds = Math.Clamp(seconds, 10, 3600);
+        ApplyVoice();
+    }
+
+    /// <summary>设置面板：点击时是否说话。</summary>
+    public void SetVoiceOnClick(bool on) => _config.VoiceOnClick = on;
+
+    /// <summary>设置面板：播动作时是否说话。</summary>
+    public void SetVoiceOnAction(bool on) => _config.VoiceOnAction = on;
+
+    /// <summary>试听：立刻随机说一句（忽略定时器的节奏，但尊重总开关）。</summary>
+    public void SpeakNow() => _voice.PlayRandom();
+
+    /// <summary>
+    /// 按键绑定用：说一句。kindText 支持 random / daily / battle。
+    /// </summary>
+    public void SpeakByKey(string kindText)
+    {
+        VoiceKind kind = kindText switch
+        {
+            "daily" => VoiceKind.Daily,
+            "battle" => VoiceKind.Battle,
+            _ => VoiceKind.Any,
+        };
+        // 按键说话也算一次手动交互，重置定时语音节奏
+        _voice.PlayRandom(kind);
+        ResetVoiceClock();
+    }
+
+    /// <summary>当前皮肤在该语言下的语音条数，供设置面板提示。</summary>
+    public int VoiceAvailableCount => _voice.AvailableCount;
+
+    /// <summary>立刻停止说话（换皮肤、隐藏、退出时用）。</summary>
+    public void StopVoice() => _voice.Stop();
+
     /// <summary>应用「窗口随动作自适应」的开关状态。</summary>
     private void ApplyDynamicSize()
     {
@@ -286,6 +456,7 @@ public class PetWindow : Window
         Height = h;
         _pet.Width = w;
         _pet.Height = h;
+        _bubble.SetAvailableWidth(w);   // 气泡宽度跟着窗口走
 
         // 强制同步跑一遍布局，让 _pet.Bounds 立刻变成新尺寸。
         //
@@ -445,11 +616,31 @@ public class PetWindow : Window
     }
 
     /// <summary>控制渲染循环开关（窗口隐藏时应关闭，避免空跑占 CPU）。</summary>
-    public void SetRenderRunning(bool running) => _pet.Running = running;
+    public void SetRenderRunning(bool running)
+    {
+        _pet.Running = running;
+
+        if (!running)
+        {
+            _bubble.HideNow();     // 隐藏桌宠时别留一句话悬浮着
+            _voice.Stop();         // 收起来就别再说了
+            _voiceTimer.Stop();    // 顺便停表，别让它每 N 秒空转一次
+        }
+        else if (_config.VoiceEnabled && _config.VoiceAutoPlay)
+        {
+            _voiceTimer.Stop();
+            _voiceTimer.Start();   // 重新显示时接着算
+        }
+    }
 
     /// <summary>切换到另一套皮肤：重建渲染控件，保留缩放、位置与置顶。</summary>
-    public void SetModel(SkeletonModel model)
+    public void SetModel(SkeletonModel model, string characterId = "")
     {
+        // 换皮肤先闭嘴：旧角色的话不该挂在新角色身上
+        _voice.Stop();
+        _characterId = characterId ?? "";
+        _voice.CharacterId = _characterId;
+
         var oldPet = _pet;
         oldPet.PointerPressed -= OnPointerPressed;
         oldPet.PointerMoved -= OnPointerMoved;
@@ -467,7 +658,9 @@ public class PetWindow : Window
         _pet.PointerMoved += OnPointerMoved;
         _pet.PointerReleased += OnPointerReleased;
 
-        Content = _pet;
+        // Grid 里第 0 个是角色，换成新的；气泡留在上层不动，并收起旧台词
+        _stage.Children[0] = _pet;
+        _bubble.HideNow();
         _pet.ContextMenu = BuildContextMenu();   // 换皮肤后动画名变了，菜单要重建
 
         oldPet.Dispose();
@@ -485,6 +678,9 @@ public class PetWindow : Window
 
         _pet.Running = IsVisible;   // 隐藏状态下切换皮肤时不应开始渲染
         PlayIntro(withBorn: false); // 换肤不播 born：那是入场动画，会飞出画面再飞回来
+
+        // 新皮肤的语音目录与条数都变了，定时器和可用条数要重算
+        ApplyVoice();
     }
 
     /// <summary>任务栏图标开关（立即生效）。</summary>
@@ -564,10 +760,21 @@ public class PetWindow : Window
         // 任何一次动作（点击/快捷键/托盘/右键/定时）都让定时器重新计时，
         // 否则"刚点完一个，两秒后定时器又催一个"，看起来像抽风
         ResetAutoPlayClock();
+        ResetVoiceClock();
 
         string idle = PickIdle();
         _model.SetAnimation(0, name, false);
         _model.AddAnimation(0, idle, true, 0f);
+
+        // 播动作时顺带说一句（默认关）。待机/睡觉/躺下这类状态动作不唠叨。
+        // 技能/特殊动作说战斗台词（fightingvoc），其余说日常台词（mainvoc）。
+        if (_config.VoiceOnAction && Array.IndexOf(NotClickable, name) < 0)
+        {
+            bool combat = name.Contains("skill", StringComparison.OrdinalIgnoreCase)
+                          || name.Contains("unique", StringComparison.OrdinalIgnoreCase)
+                          || name.Contains("attack", StringComparison.OrdinalIgnoreCase);
+            _voice.PlayRandom(combat ? VoiceKind.Battle : VoiceKind.Daily);
+        }
     }
 
     /// <summary>
@@ -744,6 +951,11 @@ public class PetWindow : Window
         {
             // 没拖动 → 视为单击，触发动作
             PlayRandomAction();
+            if (_config.VoiceOnClick)
+            {
+                _voice.PlayRandom(VoiceKind.Daily);
+                ResetVoiceClock();
+            }
         }
 
         _dragged = false;
@@ -761,6 +973,11 @@ public class PetWindow : Window
         _autoTimer.Tick -= OnAutoPlayTick;
         _sizeTimer.Stop();
         _sizeTimer.Tick -= OnSizeTick;
+        _voiceTimer.Stop();
+        _voiceTimer.Tick -= OnVoiceTick;
+        _voice.Speaking -= OnVoiceSpeaking;
+        _voice.Dispose();
+        _bubble.HideNow();
         SavePosition();
         ConfigStore.Save(_config);
         _pet.Dispose();
