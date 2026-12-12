@@ -150,21 +150,33 @@ public static class ConfigStore
 
     public static string ConfigPath => Path.Combine(ConfigDir, "config.json");
 
-    public static AppConfig Load()
+    public static AppConfig Load() => LoadFrom(ConfigPath);
+
+    /// <summary>从指定路径加载（测试用；生产走 Load() 的固定路径）。</summary>
+    internal static AppConfig LoadFrom(string path)
     {
         try
         {
-            if (File.Exists(ConfigPath))
+            if (File.Exists(path))
             {
-                var json = File.ReadAllText(ConfigPath);
-                var cfg = JsonSerializer.Deserialize<AppConfig>(json, JsonOpts);
+                var json = File.ReadAllText(path);
+
+                // AppConfig.ZOrder 有默认值 "top"，反序列化时「缺字段」和「显式写 top」
+                // 看起来完全一样。要正确迁移旧配置，必须先看原始 JSON 里有没有这个字段。
+                using var doc = JsonDocument.Parse(json);
+                bool hasZOrder = doc.RootElement.ValueKind == JsonValueKind.Object
+                                 && doc.RootElement.TryGetProperty(nameof(AppConfig.ZOrder), out _);
+
+                var cfg = doc.RootElement.Deserialize<AppConfig>(JsonOpts);
                 if (cfg != null)
                 {
+                    cfg.KeyBindings ??= new List<KeyBinding>();
+
                     // 只要配置里没有任何一条「键名有效」的绑定，就补一份默认。
                     // 用"是否有有效绑定"而不是 Count>0 判断：旧版本可能留下
                     // Key 为空的空壳条目，导致快捷键整表失效。
                     // 旧配置没有 ZOrder：从 Topmost 推导，保证升级后行为不变
-                    if (string.IsNullOrWhiteSpace(cfg.ZOrder))
+                    if (!hasZOrder || string.IsNullOrWhiteSpace(cfg.ZOrder))
                     {
                         cfg.ZOrder = cfg.Topmost ? "top" : "free";
                         Logger.Log($"[Config] 迁移窗口层级: Topmost={cfg.Topmost} → ZOrder={cfg.ZOrder}");

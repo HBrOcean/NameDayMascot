@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 
 namespace NameDayMascot.Services;
 
@@ -20,6 +21,25 @@ public static class AppIcons
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[Icon] {fileName} 加载失败: {ex.Message}");
+        }
+        return null;
+    }
+
+    /// <summary>加载界面里直接显示的位图（如设置面板左上角的应用图标）。</summary>
+    public static Bitmap? LoadBitmap(string fileName)
+    {
+        try
+        {
+            var path = Path.Combine(IconDir, fileName);
+            if (File.Exists(path))
+            {
+                using var fs = File.OpenRead(path);
+                return new Bitmap(fs);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Icon] {fileName} 位图加载失败: {ex.Message}");
         }
         return null;
     }

@@ -2,6 +2,7 @@ using Avalonia;
 using System;
 using System.Threading;
 using NameDayMascot.Services;
+using Velopack;
 
 namespace NameDayMascot;
 
@@ -19,6 +20,10 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Velopack 的安装/卸载钩子必须最先执行（它会自己识别 --veloapp-* 参数）。
+        // 便携版/开发运行时这里是空操作，不影响后续流程。
+        VelopackApp.Build().Run();
+
         // 开发诊断：--dump 渲染一帧到系统临时目录，不开窗口
         if (args.Length > 0 && args[0] == "--dump")
         {
@@ -63,5 +68,6 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .WithInterFont()
             .LogToTrace();
 }

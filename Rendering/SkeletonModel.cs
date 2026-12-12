@@ -339,7 +339,7 @@ public sealed class SkeletonModel : IDisposable
     }
 
     /// <summary>取四边各的 10% / 90% 分位，排除大幅位移的异常帧。</summary>
-    private static (float X0, float Y0, float X1, float Y1) QuantileBox(
+    internal static (float X0, float Y0, float X1, float Y1) QuantileBox(
         List<(float X0, float Y0, float X1, float Y1)> frames)
     {
         static float Pick(List<float> values, float p)

@@ -3,9 +3,9 @@ using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Themes.Fluent;
 using Avalonia.Media;
 using Avalonia.Threading;
+using FluentAvalonia.Styling;
 using NameDayMascot.Config;
 using NameDayMascot.Rendering;
 using NameDayMascot.Services;
@@ -30,7 +30,14 @@ public class App : Application
 
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        // FluentAvalonia 提供 WinUI 风格的完整控件集，并跟随系统明暗。
+        // 强调色固定为品牌紫，避免系统蓝和设置面板里的紫色导航/选中态打架。
+        Styles.Add(new FluentAvaloniaTheme
+        {
+            PreferSystemTheme = true,
+            PreferUserAccentColor = false,
+            CustomAccentColor = Color.Parse("#4B3FE3"),
+        });
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -121,7 +128,7 @@ public class App : Application
         foreach (var kb in _config.KeyBindings)
         {
             if (!kb.Enabled) continue;
-            if (!KeyMatches(kb.Key, e)) continue;
+            if (!KeyBindingMatcher.Matches(kb.Key, e)) continue;
 
             if (kb.Actions.Count > 0)
             {
@@ -137,33 +144,6 @@ public class App : Application
             }
             break;
         }
-    }
-
-    /// <summary>
-    /// 把 "Ctrl+Alt+Vc1" 拆成「修饰键 + 主键」后与事件比较。
-    /// 修饰键要求精确一致（例如配置 Ctrl+Vc1 时，再按 Shift 不会触发）。
-    /// </summary>
-    private static bool KeyMatches(string spec, KeyEvent e)
-    {
-        if (string.IsNullOrWhiteSpace(spec)) return false;
-
-        var parts = spec.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0) return false;
-
-        string main = parts[^1];
-        bool ctrl = false, alt = false, shift = false;
-        for (int i = 0; i < parts.Length - 1; i++)
-        {
-            switch (parts[i].ToLowerInvariant())
-            {
-                case "ctrl" or "control": ctrl = true; break;
-                case "alt": alt = true; break;
-                case "shift": shift = true; break;
-            }
-        }
-
-        return string.Equals(main, e.Key, StringComparison.OrdinalIgnoreCase)
-               && ctrl == e.Ctrl && alt == e.Alt && shift == e.Shift;
     }
 
     /// <summary>切换皮肤（三套之间切换），重建渲染与托盘动作菜单。</summary>
@@ -189,13 +169,30 @@ public class App : Application
         _pet?.SetModel(newModel, id);
         // 设置面板若开着，动画下拉必须跟着换（旧角色的动画名在新角色里不存在）
         _settings?.RefreshAnimations();
-        oldModel?.Dispose();
+
+        // 旧模型不能立刻 Dispose：换肤那一帧可能还有旧绘制指令排在渲染线程里，
+        // 提前释放 SKImage 会让正在进行的 DrawVertices 读到已释放的贴图。
+        DisposeModelSoon(oldModel);
 
         // 上面的动画名重置也要落盘，否则用户切完皮肤直接杀进程就丢了
         ConfigStore.Save(_config);
 
         RebuildTray();
         Logger.Log($"切换到皮肤 {id}");
+    }
+
+    /// <summary>延迟一小段时间再释放旧模型，避开渲染线程上可能还在排队的旧绘制指令。</summary>
+    private static void DisposeModelSoon(SkeletonModel? model)
+    {
+        if (model == null) return;
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        timer.Tick += (_, __) =>
+        {
+            timer.Stop();
+            model.Dispose();
+        };
+        timer.Start();
     }
 
     private void RebuildTray()

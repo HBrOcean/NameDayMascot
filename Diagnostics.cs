@@ -75,7 +75,7 @@ public static class Diagnostics
         canvas.Translate(W / 2f, H / 2f);
         canvas.Scale(scale, -scale);
         canvas.Translate(-cx, -cy);
-        var renderer = new SpineCanvasRenderer();
+        using var renderer = new SpineCanvasRenderer();
         renderer.Draw(canvas, model.Skeleton, model);
         canvas.Restore();
         canvas.Flush();

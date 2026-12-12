@@ -4,14 +4,17 @@
 
 | | |
 |---|---|
-| **技术栈** | .NET 10 · Avalonia 11.3 · spine-csharp 4.2 · SkiaSharp · SharpHook |
+| **技术栈** | .NET 10 · Avalonia 11.3 · FluentAvalonia · spine-csharp 4.2 · SkiaSharp · SharpHook · Velopack |
 | **平台** | Windows（完整功能）· macOS / Linux 可运行，窗口特效与开机自启仅 Windows 生效 |
 
 ## 下载
 
-到 [Releases](https://github.com/HBrOcean/NameDayMascot/releases) 下载 `NameDayMascot-win-x64.zip`，解压后双击 `NameDayMascot.exe` 即可。
+到 [Releases](https://github.com/HBrOcean/NameDayMascot/releases) 下载：
 
-自包含单文件，**不需要另外安装 .NET 运行时**。
+- **`NameDayMascot-win-Setup.exe`**：推荐。安装版，支持设置面板里的应用内更新。
+- **`NameDayMascot-win-x64.zip`**：便携版，解压后双击 `NameDayMascot.exe` 即可。
+
+两者都是自包含的，**不需要另外安装 .NET 运行时**。便携版检查到新版本时会引导到发布页手动下载。
 
 ## 特性
 
@@ -137,6 +140,9 @@ chmod +x build.sh && ./build.sh
 
 # 或者直接
 dotnet run
+
+# 跑单元测试
+dotnet test tests/NameDayMascot.Tests/NameDayMascot.Tests.csproj
 ```
 
 打包成自包含单文件 exe：
@@ -145,11 +151,18 @@ dotnet run
 dotnet publish -c Release -r win-x64 -p:PublishSingleFile=true --self-contained true
 ```
 
-推送到 GitHub 后，Actions 会自动在 `windows-latest` 上构建；打一个 `v*` 标签还会自动发布 Release：
+推送到 GitHub 后，Actions 会自动在 `windows-latest` 上构建并跑单元测试；打一个 `v*` 标签还会用 Velopack 生成安装包和更新源，并自动发布 Release：
 
 ```bash
 git tag v0.1.0
 git push origin v0.1.0
+```
+
+本地想生成同样的 Velopack 安装包：
+
+```bash
+dotnet tool install -g vpk
+vpk pack -u NameDayMascot -v 0.1.0 -p out -e NameDayMascot.exe -o releases
 ```
 
 ## 常见问题
@@ -171,4 +184,6 @@ git push origin v0.1.0
 代码部分为 MIT（见 [LICENSE](LICENSE)）。`Assets/` 下的角色素材不在 MIT 范围内，版权归原权利方所有，仅供个人非商业使用。
 
 - Spine 运行时来自 [esotericsoftware/spine-runtimes](https://github.com/esotericsoftware/spine-runtimes)（spine-csharp 4.2），遵循 Spine Runtime License
+- 设置面板控件来自 [FluentAvaloniaUI](https://github.com/amwx/FluentAvalonia)（MIT）
+- 安装与自动更新来自 [Velopack](https://github.com/velopack/velopack)（MIT）
 - 角色素材来自 UTTU「命名日」系列

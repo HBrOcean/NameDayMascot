@@ -42,12 +42,23 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="NameDayMascot.Tests" />
+    <!-- 主项目默认会递归包含 **/*.cs；排除测试目录，否则测试文件会被编进 WinExe -->
+    <Compile Remove="tests/**/*.cs" />
+    <None Remove="tests/**/*" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.22" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <!-- FluentAvalonia 2.5.1 对齐 Avalonia 11.3.x；3.x 已经是 Avalonia 12，不能用 -->
+    <PackageReference Include="FluentAvaloniaUI" Version="2.5.1" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="SharpHook" Version="8.0.1" />
+    <!-- 自动更新：Velopack 同时提供安装包、增量包和 UpdateManager -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
     <!-- 语音：NVorbis 纯托管解 Ogg Vorbis，NAudio 负责输出到声卡。
          不用 NAudio.Vorbis —— 它依赖 NAudio.Core 1.x，和 NAudio 2.x 会打架。 -->
     <PackageReference Include="NVorbis" Version="0.10.5" />

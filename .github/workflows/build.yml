@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           $proj = Get-ChildItem -Recurse -Filter *.csproj |
-                  Where-Object { $_.FullName -notmatch '\\obj\\' -and $_.FullName -notmatch '\\bin\\' } |
+                  Where-Object { $_.FullName -notmatch '\\obj\\' -and $_.FullName -notmatch '\\bin\\' -and $_.FullName -notmatch '\\tests\\' } |
                   Select-Object -First 1
           if (-not $proj) { throw "No .csproj found in repository" }
           "PROJ=$($proj.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -39,6 +39,9 @@ jobs:
       - name: Build
         run: dotnet build "$env:PROJ" -c Release --no-restore
 
+      - name: Test
+        run: dotnet test tests/NameDayMascot.Tests/NameDayMascot.Tests.csproj -c Release
+
       - name: Publish (win-x64, self-contained, single file)
         run: >
           dotnet publish "$env:PROJ" -c Release -r win-x64
@@ -47,8 +50,25 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o out
 
-      # 打 tag 时才打包成 zip 并发布，普通提交只留 artifact
-      - name: Package release zip
+      # 打 tag 时才生成 Velopack 安装包：应用内自动更新需要安装版 + 更新源文件
+      - name: Install Velopack CLI
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          dotnet tool install --global vpk
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Pack Velopack release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          vpk pack -u NameDayMascot -v $version -p out -e NameDayMascot.exe -o releases `
+            --packTitle "NameDayMascot" --packAuthors "HBrOcean"
+          Get-ChildItem releases | Format-Table Name, Length
+
+      # 便携版仍然保留，解压即用；Velopack 安装版则支持应用内更新
+      - name: Package portable zip
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: Compress-Archive -Path out/* -DestinationPath NameDayMascot-win-x64.zip
@@ -60,10 +80,20 @@ jobs:
           path: out/
           if-no-files-found: error
 
+      - name: Upload Velopack artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: NameDayMascot-velopack
+          path: releases/
+          if-no-files-found: error
+
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: NameDayMascot-win-x64.zip
+          files: |
+            NameDayMascot-win-x64.zip
+            releases/*
           generate_release_notes: true
           draft: false

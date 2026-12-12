@@ -114,7 +114,7 @@ public static class VoiceCatalog
         return all.Where(f => Classify(f) == kind).ToList();
     }
 
-    private static VoiceKind Classify(string file)
+    internal static VoiceKind Classify(string file)
     {
         string n = Path.GetFileName(file);
         return n.Contains("fightingvoc", StringComparison.OrdinalIgnoreCase)
