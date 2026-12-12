@@ -42,13 +42,23 @@ jobs:
       - name: Test
         run: dotnet test tests/NameDayMascot.Tests/NameDayMascot.Tests.csproj -c Release
 
-      - name: Publish (win-x64, self-contained, single file)
+      - name: Publish portable (win-x64, self-contained, single file)
         run: >
           dotnet publish "$env:PROJ" -c Release -r win-x64
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o out
+
+      # Velopack 官方推荐普通文件夹发布：更新器需要完整的文件清单来做增量替换。
+      # 单文件包只留给便携版 zip。
+      - name: Publish Velopack folder
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: >
+          dotnet publish "$env:PROJ" -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=false
+          -o out-velopack
 
       # 打 tag 时才生成 Velopack 安装包：应用内自动更新需要安装版 + 更新源文件
       - name: Install Velopack CLI
@@ -63,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart('v')
-          vpk pack -u NameDayMascot -v $version -p out -e NameDayMascot.exe -o releases `
+          vpk pack -u NameDayMascot -v $version -p out-velopack -e NameDayMascot.exe -o releases `
             --packTitle "NameDayMascot" --packAuthors "HBrOcean"
           Get-ChildItem releases | Format-Table Name, Length
 
